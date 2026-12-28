@@ -1,5 +1,6 @@
 package Crowdspark.Crowdspark.security.filter;
 
+import Crowdspark.Crowdspark.queue.RedisOutageLog;
 import tools.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -8,7 +9,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpStatus;
@@ -25,7 +25,9 @@ import java.util.concurrent.TimeUnit;
 
 @Slf4j
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE + 1)   // after XssCleanFilter, before JWT
+// Runs just after Spring Security (order -100), so a 429 response already carries the
+// CORS headers and the browser can show its message instead of "Failed to fetch".
+@Order(-99)
 @RequiredArgsConstructor
 public class RateLimitFilter extends OncePerRequestFilter {
 
@@ -81,6 +83,11 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Value("${rate-limit.support-chat.window-seconds:3600}")
     private int supportChatWindow;
 
+    @Value("${rate-limit.contact.max-requests:5}")
+    private int contactMax;
+    @Value("${rate-limit.contact.window-seconds:3600}")
+    private int contactWindow;
+
     // DEPLOYMENT FIX (Render): see the Javadoc on extractClientIp() below for
     // why this exists. Defaults to false so local/Docker-Compose/self-hosted
     // behavior is completely unchanged; set APP_TRUST_PROXY_HEADERS=true only
@@ -108,6 +115,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             limits.put("/api/v1/creator/send-otp",   new RateLimit("otp",          otpMax,          otpWindow));
             limits.put("/api/v1/creator/verify-otp", new RateLimit("verify-otp",   verifyOtpMax,    verifyOtpWindow));
             limits.put("/auth/totp/verify-login",    new RateLimit("totp-verify", totpVerifyMax,   totpVerifyWindow));
+            limits.put("/api/v1/contact/messages",   new RateLimit("contact",      contactMax,      contactWindow));
             limits.put("/api/v1/ai/support-chat",    new RateLimit("support-chat", supportChatMax, supportChatWindow));
         }
         return limits;
@@ -173,7 +181,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
         } catch (Exception e) {
             // Redis is down — fail open so legitimate users aren't locked out
-            log.error("RateLimitFilter: Redis error for path={} ip={}: {}", path, ip, e.getMessage());
+            RedisOutageLog.failure("rate limiter (request allowed)", e);
         }
 
         chain.doFilter(request, response);

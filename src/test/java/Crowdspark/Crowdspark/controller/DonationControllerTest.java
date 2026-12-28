@@ -107,7 +107,9 @@ class DonationControllerTest {
     @Test
     @DisplayName("GET /api/v1/donations/project/{id} → 200 with donations for that project")
     void projectDonations_returns200_withList() throws Exception {
-        given(donationService.getProjectDonations(10L))
+        given(userService.getByUsername(any()))
+                .willReturn(TestDataFactory.creatorUser());
+        given(donationService.getProjectDonations(org.mockito.ArgumentMatchers.eq(10L), any()))
                 .willReturn(List.of(sampleResponse()));
 
         mockMvc.perform(get("/api/v1/donations/project/10")

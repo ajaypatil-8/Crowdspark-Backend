@@ -60,8 +60,10 @@ public class DonationController {
     @Operation(summary = "Get donations for a project", security = @SecurityRequirement(name = "bearerAuth"))
     @GetMapping("/project/{projectId}")
     public ResponseEntity<ApiResponse<List<DonationResponse>>> projectDonations(
-            @PathVariable Long projectId
+            @PathVariable Long projectId,
+            @AuthenticationPrincipal String username
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(donationService.getProjectDonations(projectId)));
+        User requester = userService.getByUsername(username);
+        return ResponseEntity.ok(ApiResponse.ok(donationService.getProjectDonations(projectId, requester)));
     }
 }

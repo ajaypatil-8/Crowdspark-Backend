@@ -1,14 +1,12 @@
 // src/main/java/Crowdspark/Crowdspark/security/filter/DeprecatedApiRedirectFilter.java
 // Feature #26 — API Versioning — Backward-Compatibility Filter
 //
-// WHY:  Old clients hitting /api/* or /admin/* would get 404s after versioning.
-//       This filter rewrites those to /api/v1/* transparently.
+// Old clients (and the campaign media uploader) still call /api/* and /admin/*.
+// These are forwarded internally to /api/v1/*, so security, CORS and rate limits
+// apply to the real route. A 308 redirect does not work here: browsers reject a
+// redirected CORS preflight, so every cross-origin upload failed.
 //
-// HTTP 308 (Permanent Redirect) preserves the original HTTP method — critical
-// for POST /api/v1/payment/create-order etc. (301 would silently downgrade to GET).
-//
-// Add  app.api.deprecation.sunset-date=2026-09-16  to application.properties
-// to inform clients via the Sunset header. Remove this filter after that date.
+// Set app.api.deprecation.sunset-date to announce a removal date.
 
 package Crowdspark.Crowdspark.security.filter;
 
@@ -27,17 +25,7 @@ import java.time.format.DateTimeFormatter;
 
 @Slf4j
 @Component
-// BUG FIX (Feature #26): was @Order(1). Spring Security's own filter chain
-// registers at an order far more "precedent" than a plain 1 (the same reason
-// XssCleanFilter uses HIGHEST_PRECEDENCE and RateLimitFilter uses
-// HIGHEST_PRECEDENCE + 1, explicitly "before JWT" — see that file). With
-// @Order(1) this ran AFTER Spring Security's authorization check, so a
-// request to an old unversioned path like /api/projects/explore never
-// reached this filter at all: SecurityConfig's rules are written for
-// /api/v1/... only, so the old path fell through to
-// anyRequest().authenticated() and the caller got a 401 instead of the
-// intended 308 redirect — for public AND protected endpoints alike.
-@Order(Ordered.HIGHEST_PRECEDENCE + 2)   // after XssCleanFilter/RateLimitFilter, still well before Spring Security
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)   // before Spring Security, which only knows /api/v1
 public class DeprecatedApiRedirectFilter implements Filter {
 
     @Value("${app.api.deprecation.sunset-date:}")
@@ -61,29 +49,27 @@ public class DeprecatedApiRedirectFilter implements Filter {
 
         // /api/xxx  (but NOT /api/v1/xxx and NOT /api-docs)
         if (path.startsWith("/api/") && !path.startsWith("/api/v1/") && !path.startsWith("/api-docs")) {
-            redirectTarget = contextPath + "/api/v1" + path.substring("/api".length());
+            redirectTarget = "/api/v1" + path.substring("/api".length());
         }
         // /admin/xxx  →  /api/v1/admin/xxx
         else if (path.equals("/admin") || path.startsWith("/admin/")) {
             String suffix = path.startsWith("/admin/") ? path.substring("/admin".length()) : "";
-            redirectTarget = contextPath + "/api/v1/admin" + suffix;
+            redirectTarget = "/api/v1/admin" + suffix;
         }
 
         if (redirectTarget != null) {
-            String qs = request.getQueryString();
-            if (qs != null && !qs.isBlank()) redirectTarget += "?" + qs;
-
-            log.debug("Deprecated path {} → {}", uri, redirectTarget);
+            String successor = contextPath + redirectTarget;
+            log.debug("Deprecated path {} -> {}", uri, successor);
 
             String sunset = (sunsetDate != null && !sunsetDate.isBlank()) ? sunsetDate
                     : LocalDate.now().plusDays(90).format(DateTimeFormatter.ISO_LOCAL_DATE);
 
             response.setHeader("Deprecation", "true");
             response.setHeader("Sunset",      sunset);
-            response.setHeader("Link",        "<" + redirectTarget + ">; rel=\"successor-version\"");
-            response.setHeader("Warning",     "299 - \"Deprecated path. Use " + redirectTarget + "\"");
-            response.setHeader("Location",    redirectTarget);
-            response.setStatus(308);   // 308 Permanent Redirect — preserves HTTP method
+            response.setHeader("Link",        "<" + successor + ">; rel=\"successor-version\"");
+            response.setHeader("Warning",     "299 - \"Deprecated path. Use " + successor + "\"");
+            // The original query string and body are preserved by the forward.
+            request.getRequestDispatcher(redirectTarget).forward(request, response);
             return;
         }
 

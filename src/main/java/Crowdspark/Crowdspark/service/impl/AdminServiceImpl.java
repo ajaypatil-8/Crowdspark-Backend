@@ -1,5 +1,6 @@
 package Crowdspark.Crowdspark.service.impl;
 
+import Crowdspark.Crowdspark.service.RefreshTokenService;
 import Crowdspark.Crowdspark.dto.AdminFlaggedCommentResponse;
 import Crowdspark.Crowdspark.dto.AdminProjectListResponse;
 import Crowdspark.Crowdspark.dto.UserResponse;
@@ -42,6 +43,7 @@ import java.util.stream.Collectors;
 public class AdminServiceImpl implements AdminService {
 
     private final ProjectRepository projectRepository;
+    private final RefreshTokenService refreshTokenService;
     private final UserRepository userRepository;
     private final NotificationService notificationService;
     private final ModelMapper modelMapper;
@@ -245,6 +247,7 @@ public class AdminServiceImpl implements AdminService {
         user.setAccountStatus(AccountStatus.SUSPENDED);
         user.setLocked(true);
         userRepository.save(user);
+        refreshTokenService.revokeAll(userId);
     }
 
     @Override

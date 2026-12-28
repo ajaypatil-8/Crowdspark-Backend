@@ -38,6 +38,7 @@ import static org.mockito.BDDMockito.given;
 class DonationServiceImplTest {
 
     @Mock DonationRepository donationRepository;
+    @Mock Crowdspark.Crowdspark.repository.ProjectRepository projectRepository;
 
     @InjectMocks DonationServiceImpl donationService;
 
@@ -82,10 +83,23 @@ class DonationServiceImplTest {
         given(donationRepository.findByProject_IdOrderByCreatedAtDesc(project.getId()))
                 .willReturn(List.of(donation));
 
-        List<DonationResponse> result = donationService.getProjectDonations(project.getId());
+        given(projectRepository.findById(project.getId())).willReturn(java.util.Optional.of(project));
+
+        List<DonationResponse> result = donationService.getProjectDonations(project.getId(), project.getCreator());
 
         assertThat(result).hasSize(1);
         assertThat(result.get(0).getBackerUsername()).isEqualTo(backer.getUsername());
         assertThat(result.get(0).getAmount()).isEqualTo(donation.getAmount());
+    }
+
+    @Test
+    @DisplayName("getProjectDonations is refused for someone else's campaign")
+    void getProjectDonations_refusesOtherUsers() {
+        project = TestDataFactory.approvedProject(TestDataFactory.creatorUser());
+        given(projectRepository.findById(project.getId())).willReturn(java.util.Optional.of(project));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () -> donationService.getProjectDonations(project.getId(), TestDataFactory.backerUser()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
     }
 }

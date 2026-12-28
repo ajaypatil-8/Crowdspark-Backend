@@ -142,6 +142,37 @@ class ProjectServiceImplTest {
         assertThat(details.getId()).isEqualTo(10L);
     }
 
+    @Test
+    void ownerCanReadRejectedProjectWithoutExposingItPublicly() {
+        project.setStatus(ProjectStatus.REJECTED);
+        project.setRejectionReason("Needs more detail");
+        given(projectRepository.findById(10L)).willReturn(Optional.of(project));
+        given(rewardTierRepository.findByProject_Id(10L)).willReturn(List.of());
+        given(donationRepository.countByProject_IdAndPaymentStatus(10L, PaymentStatus.SUCCESS)).willReturn(0L);
+        ProjectFullDetailsResponse result = projectService.getOwnProjectDetails(10L, creator.getId());
+        assertThat(result.getStatus()).isEqualTo("REJECTED");
+        assertThat(result.getRejectionReason()).isEqualTo("Needs more detail");
+        assertThatThrownBy(() -> projectService.getProjectDetails(10L))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("not available");
+    }
+
+    @Test
+    void otherCreatorCannotReadPrivateProject() {
+        project.setStatus(ProjectStatus.PENDING);
+        given(projectRepository.findById(10L)).willReturn(Optional.of(project));
+        assertThatThrownBy(() -> projectService.getOwnProjectDetails(10L, creator.getId() + 999L))
+                .isInstanceOf(ResponseStatusException.class).hasMessageContaining("Project not found");
+    }
+
+    @Test
+    void publicDetailsNeverIncludePrivateRejectionReason() {
+        project.setRejectionReason("Private moderator note");
+        given(projectRepository.findById(10L)).willReturn(Optional.of(project));
+        given(rewardTierRepository.findByProject_Id(10L)).willReturn(List.of());
+        given(donationRepository.countByProject_IdAndPaymentStatus(10L, PaymentStatus.SUCCESS)).willReturn(0L);
+        assertThat(projectService.getProjectDetails(10L).getRejectionReason()).isNull();
+    }
+
     // ─── fundedPercentage calculation ─────────────────────────────────────────
 
     @Test

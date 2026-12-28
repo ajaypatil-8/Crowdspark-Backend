@@ -61,16 +61,20 @@ public class EmailJobWorker {
     }
 
     private void pollLoop() {
+        long backoffMs = 0;
         while (running) {
             try {
                 QueuedJob job = queueService.dequeueBlocking(QUEUE_NAME, POLL_TIMEOUT_SECONDS);
+                backoffMs = 0;
+                RedisOutageLog.recovered();
                 if (job == null) continue; // timeout — loop back around so `running` gets re-checked
                 process(job);
             } catch (Exception e) {
-                // Catches anything dequeueBlocking itself might throw (e.g. Redis connection
-                // drop mid-poll) — logged and retried on the next loop iteration rather than
-                // killing this worker thread permanently.
-                log.error("Unexpected error in email worker poll loop — continuing", e);
+                if (!running) break;
+                // Wait before retrying: without this, an unreachable Redis spins this loop thousands of times a second.
+                RedisOutageLog.failure("queue '" + QUEUE_NAME + "'", e);
+                backoffMs = RedisOutageLog.nextBackoff(backoffMs);
+                if (!RedisOutageLog.sleep(backoffMs)) break;
             }
         }
     }

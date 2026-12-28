@@ -48,7 +48,11 @@ public class SecurityConfig {
             // can never carry a CSRF token or session cookie — it's
             // authenticated via X-Razorpay-Signature instead (see
             // PaymentServiceImpl.verifyWebhookSignature).
-            "/api/v1/payment/webhook"
+            "/api/v1/payment/webhook",
+            // Public anonymous actions. The frontend is on another origin and sends no
+            // cookies, so it can never present a CSRF token here (these returned 403).
+            // Nothing on these routes relies on cookie authentication.
+            "/api/v1/contact/messages", "/api/v1/ai/support-chat"
     );
 
     // FIX #14: CSRF only matters for requests a browser attaches credentials to
@@ -63,7 +67,8 @@ public class SecurityConfig {
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             return true;
         }
-        return CSRF_EXEMPT_PATHS.contains(request.getServletPath());
+        String path = request.getServletPath();
+        return CSRF_EXEMPT_PATHS.contains(path) || path.matches("/api/v1/projects/\\d+/view");
     };
 
     @Bean

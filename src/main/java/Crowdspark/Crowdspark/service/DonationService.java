@@ -1,5 +1,6 @@
 package Crowdspark.Crowdspark.service;
 
+import Crowdspark.Crowdspark.entity.User;
 import Crowdspark.Crowdspark.dto.DonationResponse;
 
 import java.util.List;
@@ -14,5 +15,5 @@ public interface DonationService {
 
     List<DonationResponse> getMyDonations(Long backerId);
 
-    List<DonationResponse> getProjectDonations(Long projectId);
+    List<DonationResponse> getProjectDonations(Long projectId, User requester);
 }

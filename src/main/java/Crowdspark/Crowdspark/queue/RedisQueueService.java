@@ -75,8 +75,7 @@ public class RedisQueueService {
             String jobJson = mapper.writeValueAsString(new QueuedJob(type, payloadJson));
             redisTemplate.opsForList().leftPush(QUEUE_KEY_PREFIX + queueName, jobJson);
         } catch (Exception e) {
-            log.warn("Redis queue '{}' unavailable for job type '{}' — running directly instead: {}",
-                    queueName, type, e.getMessage());
+            RedisOutageLog.failure("enqueue " + type + " on '" + queueName + "' (running it directly instead)", e);
             fallbackExecutor.execute(fallback);
         }
     }

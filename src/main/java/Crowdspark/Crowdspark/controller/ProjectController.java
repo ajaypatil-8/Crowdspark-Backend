@@ -7,6 +7,8 @@ import Crowdspark.Crowdspark.dto.ExploreRequest;
 import Crowdspark.Crowdspark.dto.ProjectFeedResponse;
 import Crowdspark.Crowdspark.dto.ProjectFullDetailsResponse;
 import Crowdspark.Crowdspark.entity.User;
+import Crowdspark.Crowdspark.entity.type.AccountStatus;
+import Crowdspark.Crowdspark.entity.type.Role;
 import Crowdspark.Crowdspark.service.CloudinaryService;
 import Crowdspark.Crowdspark.service.ProjectService;
 import Crowdspark.Crowdspark.service.UserService;
@@ -22,6 +24,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
@@ -63,6 +66,17 @@ public class ProjectController {
     ) {
         User creator = userService.getByUsername(username);
         return ResponseEntity.ok(ApiResponse.ok(projectService.getCreatorProjects(creator.getId())));
+    }
+
+    @PreAuthorize("hasRole('CREATOR')")
+    @GetMapping("/creator/projects/{id}")
+    public ResponseEntity<ApiResponse<ProjectFullDetailsResponse>> getOwnProjectDetails(
+            @PathVariable Long id, @AuthenticationPrincipal String username) {
+        User creator = userService.getByUsername(username);
+        if (!creator.isEnabled() || creator.isLocked() || creator.getAccountStatus() != AccountStatus.ACTIVE || !creator.hasRole(Role.CREATOR)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Creator access unavailable");
+        }
+        return ResponseEntity.ok(ApiResponse.ok(projectService.getOwnProjectDetails(id, creator.getId())));
     }
 
     @Operation(summary = "Get project detail", description = "Full project info including media, rewards, creator.")

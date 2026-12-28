@@ -20,6 +20,8 @@ public class ProjectFullDetailsResponse implements Serializable {
     private String shortDescription;
     private String fullDescription;
     private String category;
+    private String status;
+    private String rejectionReason;
 
     private Double goalAmount;
     private Double currentAmount;

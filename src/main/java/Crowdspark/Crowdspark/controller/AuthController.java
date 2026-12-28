@@ -4,6 +4,9 @@
 
 package Crowdspark.Crowdspark.controller;
 
+import Crowdspark.Crowdspark.entity.type.AccountStatus;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import Crowdspark.Crowdspark.dto.*;
 import Crowdspark.Crowdspark.entity.OtpVerification;
 import Crowdspark.Crowdspark.entity.RefreshToken;
@@ -147,6 +150,10 @@ public class AuthController {
         RefreshToken oldToken = refreshTokenService.validate(refreshToken);
 
         User user = userService.getById(oldToken.getUserId());
+        if (user.getAccountStatus() != AccountStatus.ACTIVE || !user.isEnabled() || user.isLocked()) {
+            refreshTokenService.revokeAll(user.getId());
+            throw new AuthException("This account is not active.");
+        }
 
         // FIX (Feature #28): pass the original RAW refreshToken to revoke(),
         // NOT oldToken.getToken() which contains the SHA-256 hash from the DB.
@@ -253,10 +260,11 @@ public class AuthController {
         otpRepository.deleteByEmail(user.getEmail());
         String token = UUID.randomUUID().toString();
         OtpVerification record = OtpVerification.builder()
-                .email(user.getEmail()).otp(token)
+                .email(user.getEmail()).otp("VERIFY:" + token)
                 .expiryTime(LocalDateTime.now().plusHours(24)).build();
         otpRepository.save(record);
-        String verifyLink = frontendUrl + "/verify-email?token=" + token + "&email=" + user.getEmail();
+        String verifyLink = frontendUrl + "/verify-email?token=" + token + "&email="
+                + URLEncoder.encode(user.getEmail(), StandardCharsets.UTF_8);
         emailService.sendSimpleEmail(user.getEmail(), "Verify your CrowdSpark email",
                 "Hi " + user.getName() + ",\n\nVerify here:\n\n" + verifyLink + "\n\nExpires in 24 hours.\n\nTeam CrowdSpark");
         logger.info("Verification email sent to userId={}", user.getId());
@@ -276,19 +284,22 @@ public class AuthController {
         // endpoint's anti-enumeration contract — always 200, no hint whether
         // validation or non-existence caused the no-op — is unchanged.
         if (email != null && !email.isBlank() && email.length() <= 255) {
+            // Only mail addresses that have an account; the response is the same either way.
             try {
-                otpRepository.deleteByEmail(email.trim());
-                String token = UUID.randomUUID().toString();
-                OtpVerification record = OtpVerification.builder()
-                        .email(email.trim()).otp(token)
-                        .expiryTime(LocalDateTime.now().plusHours(1)).build();
-                otpRepository.save(record);
-                String resetLink = frontendUrl + "/reset-password?token=" + token + "&email=" + email.trim();
-                emailService.sendSimpleEmail(email.trim(), "Reset your CrowdSpark password",
-                        "Click to reset:\n\n" + resetLink + "\n\nExpires in 1 hour.\n\nTeam CrowdSpark");
-                logger.info("Password reset email requested for email={}", email.trim());
+                userService.findByEmail(email.trim()).ifPresent(user -> {
+                    otpRepository.deleteByEmail(user.getEmail());
+                    String token = UUID.randomUUID().toString();
+                    otpRepository.save(OtpVerification.builder()
+                            .email(user.getEmail()).otp("RESET:" + token)
+                            .expiryTime(LocalDateTime.now().plusHours(1)).build());
+                    String resetLink = frontendUrl + "/reset-password?token=" + token + "&email="
+                            + URLEncoder.encode(user.getEmail(), StandardCharsets.UTF_8);
+                    emailService.sendSimpleEmail(user.getEmail(), "Reset your CrowdSpark password",
+                            "Click to reset:\n\n" + resetLink + "\n\nExpires in 1 hour.\n\nTeam CrowdSpark");
+                    logger.info("Password reset email sent to userId={}", user.getId());
+                });
             } catch (Exception e) {
-                logger.warn("Password reset request failed silently for email={}", email);
+                logger.warn("Password reset request failed: {}", e.getMessage());
             }
         }
         return ResponseEntity.ok(Crowdspark.Crowdspark.dto.ApiResponse.ok("Reset link sent if account exists", "OK"));
@@ -307,7 +318,7 @@ public class AuthController {
         Optional<OtpVerification> recordOpt = otpRepository.findByEmail(email.trim());
         if (recordOpt.isEmpty()) throw new AuthException("Invalid or expired reset link.");
         OtpVerification record = recordOpt.get();
-        if (!record.getOtp().equals(token)) throw new AuthException("Invalid reset token.");
+        if (!record.getOtp().equals("RESET:" + token)) throw new AuthException("Invalid reset token.");
         if (record.getExpiryTime().isBefore(LocalDateTime.now())) {
             otpRepository.deleteByEmail(email.trim());
             throw new AuthException("Reset link has expired.");
@@ -332,7 +343,7 @@ public class AuthController {
         Optional<OtpVerification> recordOpt = otpRepository.findByEmail(email);
         if (recordOpt.isEmpty()) throw new AuthException("Invalid or expired verification link");
         OtpVerification record = recordOpt.get();
-        if (!record.getOtp().equals(token)) throw new AuthException("Invalid verification token");
+        if (!record.getOtp().equals("VERIFY:" + token)) throw new AuthException("Invalid verification token");
         if (record.getExpiryTime().isBefore(LocalDateTime.now())) {
             otpRepository.deleteByEmail(email);
             throw new AuthException("Verification link has expired.");

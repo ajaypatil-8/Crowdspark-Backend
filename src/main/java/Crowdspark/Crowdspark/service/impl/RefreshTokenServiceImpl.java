@@ -76,6 +76,8 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     // ── validate — with theft detection ──────────────────────────────────────
 
     @Override
+    // Without dontRollbackOn the AuthException below rolled back the family revocation.
+    @Transactional(dontRollbackOn = AuthException.class)
     public RefreshToken validate(String rawToken) {
         String hash = DigestUtils.sha256Hex(rawToken);
 

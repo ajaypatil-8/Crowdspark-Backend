@@ -1,5 +1,11 @@
 package Crowdspark.Crowdspark.service.impl;
 
+import Crowdspark.Crowdspark.entity.Project;
+import Crowdspark.Crowdspark.entity.User;
+import Crowdspark.Crowdspark.entity.type.Role;
+import Crowdspark.Crowdspark.repository.ProjectRepository;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import Crowdspark.Crowdspark.dto.DonationResponse;
 import Crowdspark.Crowdspark.entity.Donation;
 import Crowdspark.Crowdspark.entity.type.MediaUsage;
@@ -28,6 +34,7 @@ import java.util.List;
 public class DonationServiceImpl implements DonationService {
 
     private final DonationRepository donationRepository;
+    private final ProjectRepository projectRepository;
 
     @Override
     public List<DonationResponse> getMyDonations(Long backerId) {
@@ -36,7 +43,12 @@ public class DonationServiceImpl implements DonationService {
     }
 
     @Override
-    public List<DonationResponse> getProjectDonations(Long projectId) {
+    public List<DonationResponse> getProjectDonations(Long projectId, User requester) {
+        Project project = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+        if (!requester.hasRole(Role.ADMIN) && !project.getCreator().getId().equals(requester.getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only view donations for your own campaigns");
+        }
         return donationRepository.findByProject_IdOrderByCreatedAtDesc(projectId)
                 .stream().map(this::toResponse).toList();
     }

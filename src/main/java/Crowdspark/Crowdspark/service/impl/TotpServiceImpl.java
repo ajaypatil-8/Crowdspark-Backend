@@ -2,6 +2,7 @@
 
 package Crowdspark.Crowdspark.service.impl;
 
+import Crowdspark.Crowdspark.entity.type.AccountStatus;
 import Crowdspark.Crowdspark.dto.LoginResponse;
 import Crowdspark.Crowdspark.dto.TotpSetupResponse;
 import Crowdspark.Crowdspark.entity.RefreshToken;
@@ -48,6 +49,11 @@ public class TotpServiceImpl implements TotpService {
     @Transactional
     public TotpSetupResponse generateSetup(Long userId) {
         User user = loadUser(userId);
+
+        // Setup used to silently switch 2FA off; turning it off needs password + code via disable.
+        if (user.isTotpEnabled()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "2FA is already enabled. Disable it first.");
+        }
 
         // Generate fresh secret (overwrites any previous unconfirmed secret)
         String secret = secretGenerator.generate();
@@ -135,6 +141,10 @@ public class TotpServiceImpl implements TotpService {
         Long userId   = Long.parseLong(claims.getSubject());
 
         User user = loadUser(userId);
+
+        if (user.getAccountStatus() != AccountStatus.ACTIVE || !user.isEnabled() || user.isLocked()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This account is not active.");
+        }
 
         if (!user.isTotpEnabled() || user.getTotpSecret() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,

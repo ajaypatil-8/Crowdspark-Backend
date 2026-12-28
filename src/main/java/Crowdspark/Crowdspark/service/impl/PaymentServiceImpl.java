@@ -1,6 +1,9 @@
 // src/main/java/Crowdspark/Crowdspark/service/impl/PaymentServiceImpl.java
 package Crowdspark.Crowdspark.service.impl;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
+import org.hibernate.Hibernate;
 import Crowdspark.Crowdspark.dto.DonationResponse;
 import Crowdspark.Crowdspark.dto.PaymentOrderRequest;
 import Crowdspark.Crowdspark.dto.PaymentOrderResponse;
@@ -61,6 +64,7 @@ public class PaymentServiceImpl implements PaymentService {
     private final EmailService emailService; // <- Feature #9
     private final PdfReceiptService pdfReceiptService; // <- FIX #10: on-demand download
     private final PlatformMetrics platformMetrics; // <- Feature #31
+    private final EntityManager entityManager; // row locks while updating totals
 
     @Value("${razorpay.key-id}")
     private String razorpayKeyId;
@@ -200,6 +204,11 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         // 3. Prevent double-processing
+        if (donation.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            // The original checkout signature stays valid, so replaying it must not re-credit the money.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This donation has already been refunded.");
+        }
+
         if (donation.getPaymentStatus() == PaymentStatus.SUCCESS) {
             log.warn("Duplicate verify attempt for donation {}", donation.getId());
             return toResponse(donation);
@@ -299,8 +308,9 @@ public class PaymentServiceImpl implements PaymentService {
             return;
         }
 
-        if (donation.getPaymentStatus() == PaymentStatus.SUCCESS) {
-            log.info("Razorpay webhook: donation {} already SUCCESS, ignoring duplicate webhook", donation.getId());
+        if (donation.getPaymentStatus() == PaymentStatus.SUCCESS
+                || donation.getPaymentStatus() == PaymentStatus.REFUNDED) {
+            log.info("Razorpay webhook: donation {} already settled, ignoring repeat delivery", donation.getId());
             return;
         }
 
@@ -314,7 +324,21 @@ public class PaymentServiceImpl implements PaymentService {
     // so the two paths can never drift out of sync with each other.
     // ─────────────────────────────────────────────────────────────────────────
 
+    private <T> T lock(T entity) {
+        entityManager.refresh(entity, LockModeType.PESSIMISTIC_WRITE);
+        return entity;
+    }
+
     private DonationResponse confirmDonationPaid(Donation donation, String razorpayPaymentId) {
+
+        // Lock and re-read every row whose running total changes below, before touching
+        // anything, so two payments confirming together cannot overwrite each other.
+        Project lockedProject = lock((Project) Hibernate.unproxy(donation.getProject()));
+        User first = (User) Hibernate.unproxy(donation.getBacker());
+        User second = (User) Hibernate.unproxy(lockedProject.getCreator());
+        if (first.getId() > second.getId()) { User swap = first; first = second; second = swap; } // one lock order, no deadlocks
+        lock(first);
+        lock(second);
 
         // Mark donation SUCCESS
         donation.setPaymentStatus(PaymentStatus.SUCCESS);
@@ -326,7 +350,7 @@ public class PaymentServiceImpl implements PaymentService {
         platformMetrics.recordSuccessfulDonation(donation.getAmount());
 
         // Update project.currentAmount
-        Project project = donation.getProject();
+        Project project = lockedProject;
         double newTotal = project.getCurrentAmount() + donation.getAmount();
         project.setCurrentAmount(newTotal);
 
@@ -376,13 +400,13 @@ public class PaymentServiceImpl implements PaymentService {
         }
 
         // Update backer stats
-        User backer = donation.getBacker();
+        User backer = (User) Hibernate.unproxy(donation.getBacker());
         backer.setTotalProjectsBacked(backer.getTotalProjectsBacked() + 1);
         backer.setTotalAmountBacked(backer.getTotalAmountBacked() + donation.getAmount());
         userRepository.save(backer);
 
         // Update creator stats
-        User creator = project.getCreator();
+        User creator = (User) Hibernate.unproxy(project.getCreator());
         creator.setTotalFundsRaised(creator.getTotalFundsRaised() + donation.getAmount());
         userRepository.save(creator);
 

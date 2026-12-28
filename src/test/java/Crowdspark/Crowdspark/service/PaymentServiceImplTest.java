@@ -53,6 +53,8 @@ class PaymentServiceImplTest {
     @Mock RewardClaimService    rewardClaimService;
     @Mock EmailService          emailService;
     @Mock PdfReceiptService     pdfReceiptService;
+    @Mock Crowdspark.Crowdspark.metrics.PlatformMetrics platformMetrics;
+    @Mock jakarta.persistence.EntityManager entityManager;
 
     @InjectMocks PaymentServiceImpl paymentService;
 

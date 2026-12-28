@@ -163,6 +163,7 @@ public class ProjectServiceImpl implements ProjectService {
     // ── getProjectDetails ─────────────────────────────────────────────────────
 
     @Override
+    @Transactional(readOnly = true)
     @Cacheable(value = "projectDetails", key = "#projectId")
     public ProjectFullDetailsResponse getProjectDetails(Long projectId) {
         Project p = projectRepository.findById(projectId)
@@ -172,6 +173,22 @@ public class ProjectServiceImpl implements ProjectService {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not available");
         }
 
+        return mapProjectDetails(p, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ProjectFullDetailsResponse getOwnProjectDetails(Long projectId, Long creatorId) {
+        Project p = projectRepository.findById(projectId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found"));
+        if (!java.util.Objects.equals(p.getCreator().getId(), creatorId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Project not found");
+        }
+        return mapProjectDetails(p, true);
+    }
+
+    private ProjectFullDetailsResponse mapProjectDetails(Project p, boolean owner) {
+        Long projectId = p.getId();
         String categoryName = p.getCategories().isEmpty() ? null
                 : p.getCategories().get(0).getName();
 
@@ -196,6 +213,10 @@ public class ProjectServiceImpl implements ProjectService {
                         .id(t.getId()).title(t.getTitle())
                         .description(t.getDescription())
                         .minimumAmount(t.getMinimumAmount())
+                        .estimatedDelivery(t.getEstimatedDelivery())
+                        .limitedQuantity(t.getLimitedQuantity())
+                        .quantityAvailable(t.getQuantityAvailable())
+                        .soldOut(t.getLimitedQuantity() != null && t.getQuantityAvailable() != null && t.getQuantityAvailable() <= 0)
                         .build()).toList();
 
         return ProjectFullDetailsResponse.builder()
@@ -203,6 +224,8 @@ public class ProjectServiceImpl implements ProjectService {
                 .shortDescription(p.getShortDescription())
                 .fullDescription(p.getFullDescription())
                 .category(categoryName)
+                .status(p.getStatus().name())
+                .rejectionReason(owner ? p.getRejectionReason() : null)
                 .goalAmount(p.getGoalAmount()).currentAmount(p.getCurrentAmount())
                 .fundedPercentage(fundedPct).daysLeft(daysLeft)
                 .deadline(p.getDeadline())

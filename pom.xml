@@ -108,8 +108,8 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
 		</dependency>
 		<!-- Required for Flyway 10+ / Spring Boot 3.2+ to support PostgreSQL.
 		     Without this, Flyway throws "Unable to autodetect JDBC driver" at startup. -->

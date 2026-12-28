@@ -15,6 +15,10 @@ name: Backend CI
 on:
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
@@ -52,3 +56,35 @@ jobs:
           name: surefire-reports
           path: target/surefire-reports/
           retention-days: 14
+
+  postgres-migrations:
+    name: PostgreSQL migration chain
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: crowdspark_migration_test
+          POSTGRES_USER: crowdspark_test
+          POSTGRES_PASSWORD: disposable_test_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U crowdspark_test -d crowdspark_migration_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: chmod +x mvnw
+      - name: Run actual Flyway migrations
+        run: ./mvnw -B -Dtest=FlywayMigrationTest test
+        env:
+          CS_MIGRATION_TEST_URL: jdbc:postgresql://localhost:5432/crowdspark_migration_test
+          CS_MIGRATION_TEST_USER: crowdspark_test
+          CS_MIGRATION_TEST_PASSWORD: disposable_test_password

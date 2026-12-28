@@ -19,6 +19,8 @@ public interface ProjectService {
 
     ProjectFullDetailsResponse getProjectDetails(Long projectId);
 
+    ProjectFullDetailsResponse getOwnProjectDetails(Long projectId, Long creatorId);
+
     // Section 3 — Explore/Search
     Page<ProjectFeedResponse> exploreProjects(ExploreRequest request);
 }

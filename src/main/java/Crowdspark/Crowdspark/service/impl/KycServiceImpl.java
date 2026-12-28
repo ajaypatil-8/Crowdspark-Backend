@@ -1,5 +1,8 @@
 package Crowdspark.Crowdspark.service.impl;
 
+import java.security.SecureRandom;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import Crowdspark.Crowdspark.dto.KycStatusResponse;
 import Crowdspark.Crowdspark.dto.KycSubmitRequest;
 import Crowdspark.Crowdspark.entity.KycDocument;
@@ -25,7 +28,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Random;
 import java.util.stream.Collectors;
 
 @Service
@@ -53,7 +55,7 @@ public class KycServiceImpl implements KycService {
         }
 
 
-        String otp = String.valueOf(100000 + new Random().nextInt(900000));
+        String otp = String.valueOf(100000 + new SecureRandom().nextInt(900000));
 
 
         otpRepository.findByEmail(user.getEmail())
@@ -62,7 +64,7 @@ public class KycServiceImpl implements KycService {
         // Save new OTP — expires in 10 minutes
         OtpVerification otpVerification = new OtpVerification();
         otpVerification.setEmail(user.getEmail());
-        otpVerification.setOtp(otp);
+        otpVerification.setOtp("CREATOR:" + otp);
         otpVerification.setExpiryTime(LocalDateTime.now().plusMinutes(10));
         otpRepository.save(otpVerification);
 
@@ -95,7 +97,7 @@ public class KycServiceImpl implements KycService {
         }
 
         // Check match
-        if (!otp.getOtp().equals(otpInput)) {
+        if (!otp.getOtp().equals("CREATOR:" + otpInput)) {
             throw new AuthException("Invalid OTP. Please try again");
         }
 
@@ -136,6 +138,10 @@ public class KycServiceImpl implements KycService {
             throw new AuthException("Please verify OTP first before submitting KYC");
         }
 
+
+        requireKycUpload(request.getPanCardImageUrl(), request.getPanCardImagePublicId());
+        requireKycUpload(request.getAadhaarFrontImageUrl(), request.getAadhaarFrontPublicId());
+        requireKycUpload(request.getAadhaarBackImageUrl(), request.getAadhaarBackPublicId());
 
         KycDocument kyc = kycDocumentRepository.findByUserId(userId)
                 .orElse(new KycDocument());
@@ -350,5 +356,13 @@ public class KycServiceImpl implements KycService {
         }
 
         return response;
+    }
+
+    /** These ids are deleted along with the account, so only accept files from the KYC upload. */
+    private static void requireKycUpload(String url, String publicId) {
+        if (publicId == null || !publicId.startsWith("crowdspark/kyc/")
+                || url == null || !url.startsWith("https://res.cloudinary.com/") || !url.contains(publicId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Please upload your documents again.");
+        }
     }
 }
