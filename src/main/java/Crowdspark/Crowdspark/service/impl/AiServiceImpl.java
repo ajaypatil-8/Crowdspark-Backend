@@ -131,6 +131,10 @@ public class AiServiceImpl implements AiService {
 
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules();
 
+    /** Off: Aadhaar and PAN images must not be sent to an outside AI provider. Admins review them by hand. */
+    @Value("${app.kyc.ai-scan-enabled:false}")
+    private boolean kycAiScanEnabled;
+
     @Value("${groq.api-key:}")
     private String apiKey;
 
@@ -858,6 +862,7 @@ public class AiServiceImpl implements AiService {
 
     @Override
     public void queueKycScan(Long kycDocumentId) {
+        if (!kycAiScanEnabled) return;
         queueService.enqueue(AI_JOBS_QUEUE, "SCAN_KYC_DOCUMENT", new KycScanPayload(kycDocumentId),
                 () -> scanKycDocument(kycDocumentId));
     }
@@ -866,6 +871,7 @@ public class AiServiceImpl implements AiService {
      *  reach it directly, same pattern as scanProjectForFraud(). */
     @Transactional
     public void scanKycDocument(Long kycDocumentId) {
+        if (!kycAiScanEnabled) return; // also drops jobs queued before the scan was switched off
 
         if (apiKey == null || apiKey.isBlank()) {
             log.warn("KYC scan requested for doc {} but GROQ_API_KEY is not configured — skipping", kycDocumentId);

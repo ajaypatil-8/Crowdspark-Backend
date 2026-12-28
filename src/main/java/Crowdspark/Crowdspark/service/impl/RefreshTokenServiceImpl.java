@@ -1,5 +1,6 @@
 package Crowdspark.Crowdspark.service.impl;
 
+import Crowdspark.Crowdspark.security.AccessTokenRevocations;
 import Crowdspark.Crowdspark.entity.RefreshToken;
 import Crowdspark.Crowdspark.exception.AuthException;
 import Crowdspark.Crowdspark.repository.RefreshTokenRepository;
@@ -28,6 +29,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     private final RefreshTokenRepository repository;
     private final EmailService            emailService;
     private final UserService             userService;
+    private final AccessTokenRevocations  accessTokens;
 
     @Value("${jwt.refresh.expiration}")
     private long refreshExpirationMs;
@@ -98,6 +100,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
 
                 // Revoke every token in this login session chain immediately
                 repository.revokeAllByFamilyId(token.getFamilyId());
+                accessTokens.signedOutNow(token.getUserId());
 
                 // Send async email alert so the user knows their account may be compromised
                 sendTheftAlertAsync(token.getUserId());
@@ -158,6 +161,7 @@ public class RefreshTokenServiceImpl implements RefreshTokenService {
     @Override
     public void revokeAll(Long userId) {
         repository.revokeAllByUserId(userId);
+        accessTokens.signedOutNow(userId);
     }
 
     // ── Async theft-alert email ───────────────────────────────────────────────

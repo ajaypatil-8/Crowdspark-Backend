@@ -87,6 +87,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private int contactMax;
     @Value("${rate-limit.contact.window-seconds:3600}")
     private int contactWindow;
+    @Value("${rate-limit.refresh.max-requests:30}")
+    private int refreshMax;
+    @Value("${rate-limit.refresh.window-seconds:60}")
+    private int refreshWindow;
 
     // DEPLOYMENT FIX (Render): see the Javadoc on extractClientIp() below for
     // why this exists. Defaults to false so local/Docker-Compose/self-hosted
@@ -115,6 +119,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
             limits.put("/api/v1/creator/send-otp",   new RateLimit("otp",          otpMax,          otpWindow));
             limits.put("/api/v1/creator/verify-otp", new RateLimit("verify-otp",   verifyOtpMax,    verifyOtpWindow));
             limits.put("/auth/totp/verify-login",    new RateLimit("totp-verify", totpVerifyMax,   totpVerifyWindow));
+            limits.put("/auth/refresh",               new RateLimit("refresh",      refreshMax,      refreshWindow));
             limits.put("/api/v1/contact/messages",   new RateLimit("contact",      contactMax,      contactWindow));
             limits.put("/api/v1/ai/support-chat",    new RateLimit("support-chat", supportChatMax, supportChatWindow));
         }
@@ -226,9 +231,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (!trustProxyHeaders && !isTrustedProxyAddress(directAddr)) {
             return directAddr;
         }
+        // Render runs behind Cloudflare, which overwrites this header with the real client.
+        // X-Forwarded-For keeps whatever the client sent, so it can be faked to dodge limits.
+        String cloudflareIp = request.getHeader("CF-Connecting-IP");
+        if (cloudflareIp != null && !cloudflareIp.isBlank()) return cloudflareIp.trim();
+
         String xff = request.getHeader("X-Forwarded-For");
         if (xff != null && !xff.isBlank()) {
-            // X-Forwarded-For may be a comma-separated list; first is the real client
+            // Other proxies: the first entry is the client (only as trustworthy as the proxy)
             return xff.split(",")[0].trim();
         }
         String realIp = request.getHeader("X-Real-IP");

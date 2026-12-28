@@ -125,6 +125,14 @@ public class OAuth2SuccessHandler implements AuthenticationSuccessHandler {
             return;
         }
 
+        // A password account that never proved it owns this address may have been made
+        // by someone else: do not attach this login to it. A password reset proves it.
+        if ((user.getProvider() == null || user.getProvider().isBlank())
+                && user.getPassword() != null && !user.isEmailVerified()) {
+            finish(request, response, "error=link_requires_verification");
+            return;
+        }
+
         // Attach provider info if user originally signed up with password
         if (user.getProvider() == null || user.getProvider().isBlank()) {
             user.setProvider(finalProvider);

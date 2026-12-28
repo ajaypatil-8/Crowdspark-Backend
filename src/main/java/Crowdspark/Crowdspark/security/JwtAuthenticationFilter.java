@@ -1,5 +1,7 @@
 package Crowdspark.Crowdspark.security;
 
+import Crowdspark.Crowdspark.entity.type.AccountStatus;
+import Crowdspark.Crowdspark.repository.UserRepository;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -20,8 +22,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtUtil jwtUtil;
 
-    public JwtAuthenticationFilter(JwtUtil jwtUtil) {
+    private final UserRepository userRepository;
+    private final AccessTokenRevocations revocations;
+
+    public JwtAuthenticationFilter(JwtUtil jwtUtil, UserRepository userRepository, AccessTokenRevocations revocations) {
         this.jwtUtil = jwtUtil;
+        this.userRepository = userRepository;
+        this.revocations = revocations;
     }
 
     @Override
@@ -66,6 +73,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         // 👤 userId stored in JWT subject
         String userId = claims.getSubject();
+
+        // A token stays cryptographically valid until it expires, so check it should still be honoured:
+        // not after suspension or deletion, and not after "sign out everywhere".
+        Long id = Long.valueOf(userId);
+        if (!userRepository.existsUsableAccount(id, AccountStatus.ACTIVE)
+                || revocations.isRevoked(id, claims.getIssuedAt())) {
+            filterChain.doFilter(request, response);
+            return;
+        }
 
         // 🎭 roles
         List<String> roles = claims.get("roles", List.class);

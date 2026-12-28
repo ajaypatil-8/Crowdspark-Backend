@@ -6,6 +6,7 @@
 
 package Crowdspark.Crowdspark.config;
 
+import Crowdspark.Crowdspark.security.ProjectVisibilityInterceptor;
 import Crowdspark.Crowdspark.logging.MdcUserIdInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Configuration;
@@ -18,9 +19,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final MdcUserIdInterceptor mdcUserIdInterceptor;
+    private final ProjectVisibilityInterceptor projectVisibilityInterceptor;
 
     @Override
     public void addInterceptors(@NonNull InterceptorRegistry registry) {
         registry.addInterceptor(mdcUserIdInterceptor);
+        registry.addInterceptor(projectVisibilityInterceptor).addPathPatterns(
+                "/api/v1/projects/*/updates/**", "/api/v1/projects/*/milestones/**",
+                "/api/v1/projects/*/comments/**", "/api/v1/projects/*/reviews/**",
+                "/api/v1/projects/*/rewards/**", "/api/v1/projects/*/funding-stream");
     }
 }

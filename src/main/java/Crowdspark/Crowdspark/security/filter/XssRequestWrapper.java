@@ -62,14 +62,17 @@ public class XssRequestWrapper extends HttpServletRequestWrapper {
             "razorpaypaymentid", "transactionid", "secret"
     );
 
+    // React and the email templates escape output; this is a second line of defence.
+    // It must not rewrite ordinary writing, so markup patterns only match inside markup.
     private static final Pattern[] XSS_PATTERNS = {
         Pattern.compile("<script[^>]*>.*?</script>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL),
         Pattern.compile("<script[^>]*/>", Pattern.CASE_INSENSITIVE),
-        Pattern.compile("javascript\\s*:", Pattern.CASE_INSENSITIVE),
-        Pattern.compile("\\bon\\w+\\s*=", Pattern.CASE_INSENSITIVE),
+        // A javascript: URL, not the words "JavaScript: ..." in a sentence
+        Pattern.compile("(?<=^\\s{0,20}|[=\"'(]\\s{0,20})javascript\\s*:(?=\\S)", Pattern.CASE_INSENSITIVE),
+        // Event handlers inside a tag, so that "onboarding =" stays as typed
+        Pattern.compile("(?<=<[a-z/][^<>]{0,1000}[\\s/\"'])on\\w+\\s*=", Pattern.CASE_INSENSITIVE),
         Pattern.compile("data\\s*:\\s*text/(html|javascript)", Pattern.CASE_INSENSITIVE),
         Pattern.compile("<(iframe|object|embed|applet|form|input|button|base|link|meta)[^>]*>", Pattern.CASE_INSENSITIVE),
-        Pattern.compile("expression\\s*\\(", Pattern.CASE_INSENSITIVE),
         Pattern.compile("vbscript\\s*:", Pattern.CASE_INSENSITIVE),
     };
 

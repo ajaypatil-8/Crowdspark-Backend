@@ -144,7 +144,14 @@ public class AuthController {
                     @ApiResponse(responseCode = "401", description = "Token invalid, expired, or theft detected (all sessions terminated)") })
     @PostMapping("/refresh")
     public ResponseEntity<Crowdspark.Crowdspark.dto.ApiResponse<LoginResponse>> refresh(
-            @RequestParam String refreshToken) {
+            @RequestBody(required = false) java.util.Map<String, String> body,
+            @RequestParam(name = "refreshToken", required = false) String legacyQueryToken) {
+        // The token belongs in the body: URLs end up in server logs. The query
+        // parameter is still accepted so that an older frontend keeps working.
+        String refreshToken = body != null && body.get("refreshToken") != null
+                ? body.get("refreshToken") : legacyQueryToken;
+        if (refreshToken == null || refreshToken.isBlank()) throw new AuthException("Missing refresh token.");
+
         // Feature #28: validate() now includes theft detection.
         // If a revoked token is presented, it revokes the entire family + throws.
         RefreshToken oldToken = refreshTokenService.validate(refreshToken);
@@ -325,6 +332,7 @@ public class AuthController {
         }
         User user = userService.findByEmail(email.trim()).orElseThrow(() -> new AuthException("User not found"));
         user.setPassword(passwordEncoder.encode(newPassword));
+        user.setEmailVerified(true); // the reset link reached this inbox
         userService.save(user);
         otpRepository.deleteByEmail(email.trim());
         refreshTokenService.revokeAll(user.getId());
